@@ -12,6 +12,8 @@ import androidx.compose.ui.text.withStyle
 import com.huanchengfly.tieba.post.App
 import com.huanchengfly.tieba.post.R
 import com.huanchengfly.tieba.post.arch.wrapImmutable
+import com.huanchengfly.tieba.post.models.PhotoViewData
+import com.huanchengfly.tieba.post.models.PicItem
 import com.huanchengfly.tieba.post.ui.common.PbContentRender
 import com.huanchengfly.tieba.post.ui.common.PicContentRender
 import com.huanchengfly.tieba.post.ui.common.TextContentRender.Companion.appendText
@@ -260,15 +262,17 @@ val List<PbContent>.renders: ImmutableList<PbContentRender>
                 }
 
                 3 -> {
-                    val width = it.bsize.split(",")[0].toInt()
-                    val height = it.bsize.split(",")[1].toInt()
+                    val bsizeParts = it.bsize.split(",")
+                    val width = bsizeParts.getOrNull(0)?.toIntOrNull()?.takeIf { w -> w > 0 } ?: 1
+                    val height = bsizeParts.getOrNull(1)?.toIntOrNull()?.takeIf { h -> h > 0 } ?: 1
+                    val originUrl = it.originSrc.ifBlank { it.picUrl }
                     renders.add(
                         PicContentRender(
                             picUrl = it.picUrl,
-                            originUrl = it.originSrc,
+                            originUrl = originUrl,
                             showOriginBtn = it.showOriginalBtn == 1,
                             originSize = it.originSize,
-                            picId = ImageUtil.getPicId(it.originSrc),
+                            picId = ImageUtil.getPicId(originUrl),
                             width = width,
                             height = height
                         )
@@ -336,8 +340,9 @@ val List<PbContent>.renders: ImmutableList<PbContentRender>
                 }
 
                 20 -> {
-                    val width = it.bsize.split(",")[0].toInt()
-                    val height = it.bsize.split(",")[1].toInt()
+                    val bsizeParts = it.bsize.split(",")
+                    val width = bsizeParts.getOrNull(0)?.toIntOrNull()?.takeIf { w -> w > 0 } ?: 1
+                    val height = bsizeParts.getOrNull(1)?.toIntOrNull()?.takeIf { h -> h > 0 } ?: 1
                     renders.add(
                         PicContentRender(
                             picUrl = it.src,
@@ -373,6 +378,43 @@ val Post.contentRenders: ImmutableList<PbContentRender>
                     )
                 )
             } else it
+        }.toImmutableList()
+    }
+
+val SubPostList.contentRenders: ImmutableList<PbContentRender>
+    get() {
+        val renders = content.renders
+        val picItems = renders.filterIsInstance<PicContentRender>().mapIndexed { index, pic ->
+            val resolvedOriginUrl = pic.originUrl.ifBlank { pic.picUrl }
+            val resolvedPicId = pic.picId
+                .ifBlank { ImageUtil.getPicId(resolvedOriginUrl) }
+                .ifBlank { "${id}_$index" }
+            PicItem(
+                picId = resolvedPicId,
+                picIndex = index + 1,
+                url = pic.picUrl,
+                originUrl = resolvedOriginUrl,
+                showOriginBtn = pic.showOriginBtn,
+                originSize = pic.originSize,
+                postId = id,
+            )
+        }.toImmutableList()
+
+        if (picItems.isEmpty()) return renders
+
+        var picIndex = 0
+        return renders.map { render ->
+            if (render is PicContentRender) {
+                val currentIndex = picIndex++
+                render.copy(
+                    photoViewData = PhotoViewData(
+                        picItems = picItems,
+                        index = currentIndex,
+                    )
+                )
+            } else {
+                render
+            }
         }.toImmutableList()
     }
 
