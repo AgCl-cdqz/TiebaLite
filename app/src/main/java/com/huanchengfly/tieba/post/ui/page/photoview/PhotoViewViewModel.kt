@@ -103,27 +103,34 @@ class PhotoViewViewModel :
                     emit(PhotoViewPartialChange.LoadMore.Failure(it))
                 }
 
+        private fun PhotoViewData.toLocalPhotoViewItems(): List<PhotoViewItem> =
+            picItems.mapIndexed { index, item ->
+                PhotoViewItem(
+                    picId = item.picId,
+                    originUrl = item.originUrl,
+                    url = if (item.showOriginBtn) item.url else null,
+                    overallIndex = index + 1,
+                    postId = item.postId
+                )
+            }
+
         private fun PhotoViewUiIntent.Init.producePartialChange(): Flow<PhotoViewPartialChange.Init> {
+            val localPhotoItems = data.toLocalPhotoViewItems()
             val flow = if (data.data == null) {
                 flowOf(
                     PhotoViewPartialChange.Init.Success(
-                        items = data.picItems.mapIndexed { index, item ->
-                            PhotoViewItem(
-                                picId = item.picId,
-                                originUrl = item.originUrl,
-                                url = if (item.showOriginBtn) item.url else null,
-                                overallIndex = index + 1,
-                                postId = item.postId
-                            )
-                        },
+                        items = localPhotoItems,
                         hasNext = false,
                         hasPrev = false,
-                        totalAmount = data.picItems.size,
-                        initialIndex = data.index,
+                        totalAmount = localPhotoItems.size,
+                        initialIndex = data.index.coerceIn(0, (localPhotoItems.size - 1).coerceAtLeast(0)),
                         loadPicPageData = null
                     )
                 )
             } else {
+                val localItemsByPicId = data.picItems
+                    .filter { it.picId.isNotBlank() }
+                    .associateBy { it.picId }
                 TiebaApi.getInstance()
                     .picPageFlow(
                         forumId = data.data.forumId.toString(),
@@ -137,7 +144,17 @@ class PhotoViewViewModel :
                     )
                     .map<PicPageBean, PhotoViewPartialChange.Init> { picPageBean ->
                         val picAmount = picPageBean.picAmount.toInt()
-                        val fetchedItems = picPageBean.picList.toPhotoViewItems()
+                        val fetchedItems = picPageBean.picList.toPhotoViewItems().map { item ->
+                            val localItem = localItemsByPicId[item.picId]
+                            if (localItem != null) {
+                                item.copy(
+                                    originUrl = localItem.originUrl.ifBlank { item.originUrl },
+                                    postId = item.postId ?: localItem.postId
+                                )
+                            } else {
+                                item
+                            }
+                        }
                         val firstItemIndex = fetchedItems.first().overallIndex
                         val localItems =
                             if (data.data.picIndex == 1) emptyList() else data.picItems.subList(
@@ -166,6 +183,20 @@ class PhotoViewViewModel :
                             initialIndex = initialIndex,
                             loadPicPageData = data.data
                         )
+                    }
+                    .onStart {
+                        if (localPhotoItems.isNotEmpty()) {
+                            emit(
+                                PhotoViewPartialChange.Init.Success(
+                                    items = localPhotoItems,
+                                    hasNext = false,
+                                    hasPrev = false,
+                                    totalAmount = localPhotoItems.size,
+                                    initialIndex = data.index.coerceIn(0, localPhotoItems.lastIndex),
+                                    loadPicPageData = null
+                                )
+                            )
+                        }
                     }
                     .catch {
                         emit(PhotoViewPartialChange.Init.Failure(data, it))
@@ -213,13 +244,14 @@ sealed interface PhotoViewPartialChange : PartialChange<PhotoViewUiState> {
                                 picId = item.picId,
                                 originUrl = item.originUrl,
                                 url = if (item.showOriginBtn) item.url else null,
-                                overallIndex = index + 1
+                                overallIndex = index + 1,
+                                postId = item.postId
                             )
                         }.toImmutableList(),
                         hasNext = false,
                         hasPrev = false,
                         totalAmount = data.picItems.size,
-                        initialIndex = data.index,
+                        initialIndex = data.index.coerceIn(0, (data.picItems.size - 1).coerceAtLeast(0)),
                         isLoading = false,
                     )
                 }

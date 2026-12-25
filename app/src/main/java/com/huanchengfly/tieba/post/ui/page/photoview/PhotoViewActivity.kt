@@ -52,6 +52,7 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.LazyLoad
 import com.huanchengfly.tieba.post.ui.widgets.compose.ProvideContentColor
 import com.huanchengfly.tieba.post.utils.ImageUtil
 import com.huanchengfly.tieba.post.utils.download
+import kotlinx.collections.immutable.toImmutableList
 import kotlin.math.roundToInt
 
 @Composable
@@ -116,13 +117,35 @@ class PhotoViewActivity : BaseComposeActivityWithParcelable<PhotoViewData>() {
             viewModel.initialized = true
         }
         val uiState by viewModel.uiState.collectAsState()
-        val items by remember { derivedStateOf { uiState.data } }
-        val initialIndex by remember { derivedStateOf { uiState.initialIndex } }
-        val totalAmount by remember { derivedStateOf { uiState.totalAmount } }
+        val fallbackItems = remember(data) {
+            data.picItems.mapIndexed { index, item ->
+                PhotoViewItem(
+                    picId = item.picId,
+                    originUrl = item.originUrl,
+                    url = if (item.showOriginBtn) item.url else null,
+                    overallIndex = index + 1,
+                    postId = item.postId
+                )
+            }.toImmutableList()
+        }
+        val items by remember(fallbackItems) {
+            derivedStateOf { uiState.data.ifEmpty { fallbackItems } }
+        }
+        val initialIndex by remember(data, fallbackItems) {
+            derivedStateOf {
+                if (uiState.data.isNotEmpty()) uiState.initialIndex
+                else data.index.coerceIn(0, (fallbackItems.size - 1).coerceAtLeast(0))
+            }
+        }
+        val totalAmount by remember(fallbackItems) {
+            derivedStateOf {
+                if (uiState.data.isNotEmpty()) uiState.totalAmount else fallbackItems.size
+            }
+        }
         val hasPrev by remember { derivedStateOf { uiState.hasPrev } }
         val hasNext by remember { derivedStateOf { uiState.hasNext } }
         val loadPicPageData by remember { derivedStateOf { uiState.loadPicPageData } }
-        val loaded by remember { derivedStateOf { uiState.data.isNotEmpty() } }
+        val loaded by remember(fallbackItems) { derivedStateOf { items.isNotEmpty() } }
 
         Surface(color = Color.Black) {
             if (loaded) {
@@ -192,7 +215,7 @@ class PhotoViewActivity : BaseComposeActivityWithParcelable<PhotoViewData>() {
                                     .navigationBarsPadding(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val index = pagerState.currentPage
+                                val index = pagerState.currentPage.coerceIn(0, items.lastIndex)
                                 if (totalAmount > 1) {
                                     val picIndex = items[index].overallIndex
                                     Text(
