@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.InsertPhoto
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -238,6 +239,15 @@ internal fun ReplyPageContent(
         initial = NONE
     )
     val isTopicThread = replyType == ReplyType.TOPIC_THREAD
+    val isSubPostReply = postId != null && postId != 0L
+    val maxImageCount = if (isSubPostReply) 1 else 9
+    if (isDialog) {
+        DisposableEffect(Unit) {
+            onDispose {
+                viewModel.send(ReplyUiIntent.Reset)
+            }
+        }
+    }
     //threadId为0时切换为发主题帖
     if (forumId != 0L && threadId == 0L) viewModel.send(ReplyUiIntent.SwitchReplyType(ReplyType.TOPIC_THREAD))
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -317,6 +327,20 @@ internal fun ReplyPageContent(
         }
     }
 
+    fun buildReplyContent(imageContent: String? = null): String {
+        val rawText = getText()
+        val body = when {
+            imageContent.isNullOrEmpty() -> rawText
+            rawText.isEmpty() -> imageContent
+            else -> "$rawText\n$imageContent"
+        }
+        return if (subPostId == null || subPostId == 0L) {
+            body
+        } else {
+            "回复 #(reply, ${replyUserPortrait}, ${replyUserName}) :$body"
+        }
+    }
+
     var waitUploadSuccessToSend by remember { mutableStateOf(false) }
     viewModel.onEvent<ReplyUiEvent.UploadSuccess> {
         if (waitUploadSuccessToSend) {
@@ -327,7 +351,7 @@ internal fun ReplyPageContent(
                 }
             viewModel.send(
                 ReplyUiIntent.Send(
-                    "${getText()}\n$imageContent",
+                    buildReplyContent(imageContent),
                     forumId,
                     forumName,
                     threadId,
@@ -602,32 +626,30 @@ internal fun ReplyPageContent(
                     modifier = Modifier.size(24.dp)
                 )
             }
-            if (postId == null || postId == 0L) {
-                IconButton(
-                    onClick = { switchToPanel(IMAGE) },
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    BadgedBox(
-                        badge = {
-                            if (selectedImageList.isNotEmpty()) {
-                                Badge(
-                                    backgroundColor = ExtendedTheme.colors.accent,
-                                    contentColor = ExtendedTheme.colors.background,
-                                ) {
-                                    Text(
-                                        text = "${selectedImageList.size}",
-                                        style = MaterialTheme.typography.caption
-                                    )
-                                }
+            IconButton(
+                onClick = { switchToPanel(IMAGE) },
+                modifier = Modifier.size(24.dp)
+            ) {
+                BadgedBox(
+                    badge = {
+                        if (selectedImageList.isNotEmpty()) {
+                            Badge(
+                                backgroundColor = ExtendedTheme.colors.accent,
+                                contentColor = ExtendedTheme.colors.background,
+                            ) {
+                                Text(
+                                    text = "${selectedImageList.size}",
+                                    style = MaterialTheme.typography.caption
+                                )
                             }
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.InsertPhoto,
-                            contentDescription = stringResource(id = R.string.insert_photo),
-                            modifier = Modifier.size(24.dp)
-                        )
                     }
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.InsertPhoto,
+                        contentDescription = stringResource(id = R.string.insert_photo),
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
 //            IconButton(
@@ -650,15 +672,10 @@ internal fun ReplyPageContent(
             } else {
                 IconButton(
                     onClick = {
-                        val replyContent = if (subPostId == null || subPostId == 0L) {
-                            getText()
-                        } else {
-                            "回复 #(reply, ${replyUserPortrait}, ${replyUserName}) :${getText()}"
-                        }
                         if (selectedImageList.isEmpty()) {
                             viewModel.send(
                                 ReplyUiIntent.Send(
-                                    content = replyContent,
+                                    content = buildReplyContent(),
                                     forumId = forumId,
                                     forumName = forumName,
                                     threadId = threadId,
@@ -713,8 +730,14 @@ internal fun ReplyPageContent(
                     IMAGE -> {
                         ImagePanel(
                             selectedImages = selectedImageList,
+                            maxImageCount = maxImageCount,
                             onNewImageSelected = { uris ->
-                                viewModel.send(ReplyUiIntent.AddImage(uris.map { it.toString() }))
+                                viewModel.send(
+                                    ReplyUiIntent.AddImage(
+                                        uris.map { it.toString() },
+                                        maxImageCount
+                                    )
+                                )
                             },
                             onRemoveImage = {
                                 viewModel.send(ReplyUiIntent.RemoveImage(it))
@@ -889,6 +912,7 @@ private fun ImagePanel(
     isOriginImage: Boolean,
     onIsOriginImageChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    maxImageCount: Int = 9,
 ) {
     val id = remember { UUID.randomUUID().toString() }
     val coroutineScope = rememberCoroutineScope()
@@ -933,7 +957,7 @@ private fun ImagePanel(
                     }
                 }
             }
-            if (selectedImages.size < 9) {
+            if (selectedImages.size < maxImageCount) {
                 item {
                     Box(
                         modifier = Modifier
@@ -944,7 +968,7 @@ private fun ImagePanel(
                                 coroutineScope.emitGlobalEvent(
                                     GlobalEvent.StartSelectImages(
                                         id,
-                                        9 - selectedImages.size,
+                                        maxImageCount - selectedImages.size,
                                         PickMediasRequest.ImageOnly
                                     )
                                 )

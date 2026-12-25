@@ -378,12 +378,12 @@ internal fun SubPostsContent(
 //                                    }
                                     .debounceClickable(onClick = {
                                         val fid = forum?.get { id } ?: forumId
-                                        val forumName = forum?.get { name }
+                                        val forumName = forum?.get { name }.orEmpty()
                                         if (fid != 0L) {
                                             showReplyDialog(
                                                 ReplyArgs(
                                                     forumId = fid,
-                                                    forumName = forumName.toString(),
+                                                    forumName = forumName,
                                                     threadId = threadId,
                                                     postId = post?.get { id } ?: postId,
                                                 )

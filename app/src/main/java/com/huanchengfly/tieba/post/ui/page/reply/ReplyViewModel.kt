@@ -106,6 +106,8 @@ class ReplyViewModel @Inject constructor() :
                     .flatMapConcat { it.producePartialChange() },
                 intentFlow.filterIsInstance<ReplyUiIntent.SwitchReplyType>()
                     .flatMapConcat { it.producePartialChange() },
+                intentFlow.filterIsInstance<ReplyUiIntent.Reset>()
+                    .flatMapConcat { it.producePartialChange() },
             )
 
         private fun ReplyUiIntent.Send.producePartialChange(): Flow<ReplyPartialChange.Send> {
@@ -200,13 +202,16 @@ class ReplyViewModel @Inject constructor() :
             flowOf(ReplyPartialChange.SwitchReplyType(replyType))
 
         private fun ReplyUiIntent.AddImage.producePartialChange() =
-            flowOf(ReplyPartialChange.AddImage(imageUris))
+            flowOf(ReplyPartialChange.AddImage(imageUris, maxCount))
 
         private fun ReplyUiIntent.RemoveImage.producePartialChange() =
             flowOf(ReplyPartialChange.RemoveImage(imageIndex))
 
         private fun ReplyUiIntent.ToggleIsOriginImage.producePartialChange() =
             flowOf(ReplyPartialChange.ToggleIsOriginImage(isOriginImage))
+
+        private fun ReplyUiIntent.Reset.producePartialChange() =
+            flowOf(ReplyPartialChange.Reset)
     }
 }
 
@@ -234,11 +239,16 @@ sealed interface ReplyUiIntent : UiIntent {
 
     data class SwitchReplyType(val replyType: ReplyType) : ReplyUiIntent
 
-    data class AddImage(val imageUris: List<String>) : ReplyUiIntent
+    data class AddImage(
+        val imageUris: List<String>,
+        val maxCount: Int = 9,
+    ) : ReplyUiIntent
 
     data class RemoveImage(val imageIndex: Int) : ReplyUiIntent
 
     data class ToggleIsOriginImage(val isOriginImage: Boolean) : ReplyUiIntent
+
+    data object Reset : ReplyUiIntent
 }
 
 sealed interface ReplyPartialChange : PartialChange<ReplyUiState> {
@@ -296,19 +306,34 @@ sealed interface ReplyPartialChange : PartialChange<ReplyUiState> {
             oldState.copy(replyType = replyType)
     }
 
-    data class AddImage(val imageUris: List<String>) : ReplyPartialChange {
+    data class AddImage(
+        val imageUris: List<String>,
+        val maxCount: Int = 9,
+    ) : ReplyPartialChange {
         override fun reduce(oldState: ReplyUiState): ReplyUiState =
-            oldState.copy(selectedImageList = (oldState.selectedImageList + imageUris).toImmutableList())
+            oldState.copy(
+                selectedImageList = (oldState.selectedImageList + imageUris)
+                    .take(maxCount)
+                    .toImmutableList()
+            )
     }
 
     data class RemoveImage(val imageIndex: Int) : ReplyPartialChange {
         override fun reduce(oldState: ReplyUiState): ReplyUiState =
-            oldState.copy(selectedImageList = (oldState.selectedImageList - oldState.selectedImageList[imageIndex]).toImmutableList())
+            oldState.copy(
+                selectedImageList = oldState.selectedImageList
+                    .filterIndexed { index, _ -> index != imageIndex }
+                    .toImmutableList()
+            )
     }
 
     data class ToggleIsOriginImage(val isOriginImage: Boolean) : ReplyPartialChange {
         override fun reduce(oldState: ReplyUiState): ReplyUiState =
             oldState.copy(isOriginImage = isOriginImage)
+    }
+
+    data object Reset : ReplyPartialChange {
+        override fun reduce(oldState: ReplyUiState): ReplyUiState = ReplyUiState()
     }
 }
 
