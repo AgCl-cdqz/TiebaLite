@@ -152,6 +152,7 @@ fun launchUrl(
     context: Context,
     navigator: DestinationsNavigator,
     url: String,
+    forceWebView: Boolean = false,
 ) {
     val uri = Uri.parse(url)
     val host = uri.host
@@ -167,7 +168,7 @@ fun launchUrl(
                 if (realUrl.isNullOrEmpty()) {
                     return
                 }
-                launchUrl(context, navigator, realUrl)
+                launchUrl(context, navigator, realUrl, forceWebView)
             }
 
             else -> {
@@ -181,7 +182,8 @@ fun launchUrl(
             launchUrl(
                 context,
                 navigator,
-                uri.getQueryParameter("url")?.replace("http://https://", "https://").orEmpty()
+                uri.getQueryParameter("url")?.replace("http://https://", "https://").orEmpty(),
+                forceWebView
             )
             return
         }
@@ -198,9 +200,9 @@ fun launchUrl(
             host.contains("tieba.baidu.com") || host.contains("wappass.baidu.com") || host.contains(
                 "ufosdk.baidu.com"
             ) || host.contains("m.help.baidu.com")
-        if (isTiebaLink || context.appPreferences.useWebView) {
+        if (isTiebaLink || forceWebView || context.appPreferences.useWebView) {
             navigator.navigate(
-                WebViewPageDestination(url)
+                WebViewPageDestination(url, forceWebView = forceWebView)
             )
         } else {
             if (context.appPreferences.useCustomTabs) {

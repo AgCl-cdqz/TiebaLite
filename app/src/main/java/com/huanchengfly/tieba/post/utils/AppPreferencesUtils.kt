@@ -227,6 +227,11 @@ open class AppPreferencesUtils private constructor(ctx: Context) {
 
     var useWebView by DataStoreDelegates.boolean(defaultValue = true, key = "use_webview")
 
+    var useWebViewForUserQuery by DataStoreDelegates.boolean(
+        defaultValue = false,
+        key = "use_webview_for_user_query"
+    )
+
     private object DataStoreDelegates {
         fun int(
             defaultValue: Int = 0,

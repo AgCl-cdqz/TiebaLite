@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.OfflineBolt
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -144,6 +145,26 @@ fun MoreSettingsPage(
                     summary = {
                         if (it) stringResource(id = R.string.tip_use_custom_tab_on)
                         else stringResource(id = R.string.tip_use_custom_tab)
+                    },
+                )
+            }
+            prefsItem {
+                SwitchPref(
+                    leadingIcon = {
+                        LeadingIcon {
+                            AvatarIcon(
+                                icon = Icons.Rounded.OpenInBrowser,
+                                size = Sizes.Small,
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                    key = "use_webview_for_user_query",
+                    title = stringResource(id = R.string.title_use_webview_for_user_query),
+                    defaultChecked = false,
+                    summary = {
+                        if (it) stringResource(id = R.string.tip_use_webview_for_user_query_on)
+                        else stringResource(id = R.string.tip_use_webview_for_user_query)
                     },
                 )
             }

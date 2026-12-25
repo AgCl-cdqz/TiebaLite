@@ -94,6 +94,7 @@ import java.util.UUID
 fun WebViewPage(
     initialUrl: String,
     navigator: DestinationsNavigator,
+    forceWebView: Boolean = false,
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -254,7 +255,7 @@ fun WebViewPage(
                         displayZoomControls = false
                     }
                 },
-                client = remember(navigator) { MyWebViewClient(navigator) },
+                client = remember(navigator, forceWebView) { MyWebViewClient(navigator, forceWebView) },
                 chromeClient = remember { MyWebChromeClient(context, coroutineScope) }
             )
 
@@ -283,6 +284,7 @@ fun isInternalHost(host: String): Boolean {
 
 open class MyWebViewClient(
     protected val nativeNavigator: DestinationsNavigator? = null,
+    private val forceWebView: Boolean = false,
 ) : AccompanistWebViewClient() {
     val context: Context
         get() = state.webView?.context ?: App.INSTANCE
@@ -332,7 +334,7 @@ open class MyWebViewClient(
             }
 
             isHttp && !isInternal -> {
-                if (context.appPreferences.useWebView)
+                if (forceWebView || context.appPreferences.useWebView)
                     false
                 else {
                     if (context.appPreferences.useCustomTabs) {

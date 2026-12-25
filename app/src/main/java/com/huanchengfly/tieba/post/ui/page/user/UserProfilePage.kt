@@ -1,5 +1,6 @@
 package com.huanchengfly.tieba.post.ui.page.user
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,10 +39,10 @@ import androidx.compose.material.Tab
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.NoAccounts
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -125,7 +126,8 @@ import com.huanchengfly.tieba.post.utils.AccountUtil.LocalAccount
 import com.huanchengfly.tieba.post.utils.BlockManager
 import com.huanchengfly.tieba.post.utils.StringUtil
 import com.huanchengfly.tieba.post.utils.StringUtil.getShortNumString
-import com.huanchengfly.tieba.post.utils.TiebaUtil
+import com.huanchengfly.tieba.post.utils.appPreferences
+import com.huanchengfly.tieba.post.utils.launchUrl
 import com.huanchengfly.tieba.post.ui.page.LocalNavigator
 import com.huanchengfly.tieba.post.ui.page.destinations.FollowListPageDestination
 import com.ramcosta.composedestinations.annotation.Destination
@@ -497,6 +499,7 @@ private fun UserProfileContentNormal(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val navigator = LocalNavigator.current
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -680,10 +683,12 @@ private fun UserProfileContentNormal(
                                         onUnfollow()
                                     }
                                 },
-                                onCopyIdClick = {
-                                    TiebaUtil.copyText(
+                                onIdClick = {
+                                    launchUrl(
                                         context,
-                                        user.get { id }.toString()
+                                        navigator,
+                                        buildUserPostAnalysisUrl(user.get { tieba_uid }),
+                                        forceWebView = context.appPreferences.useWebViewForUserQuery
                                     )
                                 }
                             )
@@ -724,6 +729,7 @@ private fun UserProfileContentExpanded(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val navigator = LocalNavigator.current
 
     MyScaffold(
         topBar = {
@@ -823,10 +829,12 @@ private fun UserProfileContentExpanded(
                                 onUnfollow()
                             }
                         },
-                        onCopyIdClick = {
-                            TiebaUtil.copyText(
+                        onIdClick = {
+                            launchUrl(
                                 context,
-                                user.get { id }.toString()
+                                navigator,
+                                buildUserPostAnalysisUrl(user.get { tieba_uid }),
+                                forceWebView = context.appPreferences.useWebViewForUserQuery
                             )
                         }
                     )
@@ -950,7 +958,7 @@ private fun UserProfileDetail(
     showBtn: Boolean = true,
     isSelf: Boolean = false,
     onBtnClick: () -> Unit = {},
-    onCopyIdClick: () -> Unit = {},
+    onIdClick: () -> Unit = {},
 ) {
     val navigator = LocalNavigator.current
     Column(
@@ -1152,19 +1160,21 @@ private fun UserProfileDetail(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Chip(text = sexEmoji, invertColor = true)
-            Chip(
-                text = stringResource(
-                    id = R.string.text_profile_user_id,
-                    user.get { tieba_uid }
-                ),
-                appendIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = null
-                    )
-                },
-                onClick = onCopyIdClick
-            )
+            if (user.get { tieba_uid }.isNotEmpty()) {
+                Chip(
+                    text = stringResource(
+                        id = R.string.text_profile_user_id,
+                        user.get { tieba_uid }
+                    ),
+                    appendIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInBrowser,
+                            contentDescription = null
+                        )
+                    },
+                    onClick = onIdClick
+                )
+            }
             if (user.get { ip_address }.isNotEmpty()) {
                 Chip(
                     text = stringResource(
@@ -1182,6 +1192,9 @@ private fun UserProfileDetail(
         }
     }
 }
+
+private fun buildUserPostAnalysisUrl(tiebaUid: String): String =
+    "https://www.eztb.org/postanalysis?method=uid&id=%22${Uri.encode(tiebaUid)}%22"
 
 @Composable
 private fun HorizontalDivider(modifier: Modifier = Modifier) {
