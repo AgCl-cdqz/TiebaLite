@@ -434,31 +434,15 @@ private fun UserProfileToolbar(
                                     Block(
                                         category = Block.CATEGORY_BLACK_LIST,
                                         type = Block.TYPE_USER,
-                                        username = it.get { name }.ifEmpty { it.get { nameShow } },
+                                        username = it.get { nameShow }.ifBlank { it.get { name } },
                                         uid = it.get { id }.toString()
                                     )
                                 ) {
-                                    if (it) context.toastShort(R.string.toast_add_success)
+                                    if (it) context.toastShort(R.string.toast_local_block_success)
                                 }
                             }
                         ) {
-                            Text(text = stringResource(id = R.string.menu_add_user_to_black_list))
-                        }
-                        DropdownMenuItem(
-                            onClick = {
-                                BlockManager.addBlockAsync(
-                                    Block(
-                                        category = Block.CATEGORY_WHITE_LIST,
-                                        type = Block.TYPE_USER,
-                                        username = it.get { name }.ifEmpty { it.get { nameShow } },
-                                        uid = it.get { id }.toString()
-                                    )
-                                ) {
-                                    if (it) context.toastShort(R.string.toast_add_success)
-                                }
-                            }
-                        ) {
-                            Text(text = stringResource(id = R.string.menu_add_user_to_white_list))
+                            Text(text = stringResource(id = R.string.menu_local_block))
                         }
                         if (account != null) {
                             DropdownMenuItem(

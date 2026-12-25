@@ -32,7 +32,9 @@ class BlockListViewModel :
             merge(
                 intentFlow.filterIsInstance<BlockListUiIntent.Load>()
                     .flatMapConcat { produceLoadPartialChange() },
-                intentFlow.filterIsInstance<BlockListUiIntent.Add>()
+                intentFlow.filterIsInstance<BlockListUiIntent.AddKeyword>()
+                    .flatMapConcat { it.producePartialChange() },
+                intentFlow.filterIsInstance<BlockListUiIntent.AddUser>()
                     .flatMapConcat { it.producePartialChange() },
                 intentFlow.filterIsInstance<BlockListUiIntent.Delete>()
                     .flatMapConcat { it.producePartialChange() },
@@ -41,20 +43,34 @@ class BlockListViewModel :
         private fun produceLoadPartialChange(): Flow<BlockListPartialChange.Load> =
             flowOf<BlockListPartialChange.Load>(
                 BlockListPartialChange.Load.Success(
-                    BlockManager.blackList,
-                    BlockManager.whiteList
+                    keywordList = BlockManager.keywordBlockList,
+                    userList = BlockManager.userBlockList,
                 )
             )
-                .onStart { BlockListPartialChange.Load.Start }
+                .onStart { emit(BlockListPartialChange.Load.Start) }
                 .catch { emit(BlockListPartialChange.Load.Failure(it)) }
 
-        private fun BlockListUiIntent.Add.producePartialChange(): Flow<BlockListPartialChange.Add> =
+        private fun BlockListUiIntent.AddKeyword.producePartialChange(): Flow<BlockListPartialChange.Add> =
             flow<BlockListPartialChange.Add> {
                 val block = Block(
-                    category = category,
+                    category = Block.CATEGORY_BLACK_LIST,
                     type = Block.TYPE_KEYWORD,
                     keywords = keywords.toJson(),
                     isRegex = isRegex
+                )
+                val savedBlock = BlockManager.addBlock(block)
+                emit(BlockListPartialChange.Add.Success(savedBlock))
+            }.catch { emit(BlockListPartialChange.Add.Failure(it)) }
+
+        private fun BlockListUiIntent.AddUser.producePartialChange(): Flow<BlockListPartialChange.Add> =
+            flow<BlockListPartialChange.Add> {
+                val trimmedUid = uid.trim()
+                val trimmedUsername = username?.trim()?.ifBlank { null }
+                val block = Block(
+                    category = Block.CATEGORY_BLACK_LIST,
+                    type = Block.TYPE_USER,
+                    uid = trimmedUid,
+                    username = trimmedUsername,
                 )
                 val savedBlock = BlockManager.addBlock(block)
                 emit(BlockListPartialChange.Add.Success(savedBlock))
@@ -71,10 +87,14 @@ class BlockListViewModel :
 sealed interface BlockListUiIntent : UiIntent {
     object Load : BlockListUiIntent
 
-    data class Add(
-        val category: Int,
+    data class AddKeyword(
         val keywords: List<String>,
         val isRegex: Boolean = false
+    ) : BlockListUiIntent
+
+    data class AddUser(
+        val uid: String,
+        val username: String? = null,
     ) : BlockListUiIntent
 
     data class Delete(
@@ -89,8 +109,8 @@ sealed interface BlockListPartialChange : PartialChange<BlockListUiState> {
                 Start -> oldState.copy(isLoading = true)
                 is Success -> oldState.copy(
                     isLoading = false,
-                    blackList = blackList,
-                    whiteList = whiteList
+                    keywordList = keywordList,
+                    userList = userList
                 )
 
                 is Failure -> oldState.copy(isLoading = false)
@@ -98,7 +118,7 @@ sealed interface BlockListPartialChange : PartialChange<BlockListUiState> {
 
         object Start : Load()
 
-        data class Success(val blackList: List<Block>, val whiteList: List<Block>) : Load()
+        data class Success(val keywordList: List<Block>, val userList: List<Block>) : Load()
 
         data class Failure(val error: Throwable) : Load()
     }
@@ -107,19 +127,19 @@ sealed interface BlockListPartialChange : PartialChange<BlockListUiState> {
         override fun reduce(oldState: BlockListUiState): BlockListUiState =
             when (this) {
                 is Success -> {
-                    val newBlackList =
-                        if (item.category == Block.CATEGORY_BLACK_LIST) {
-                            oldState.blackList + item
+                    val newKeywordList =
+                        if (item.type == Block.TYPE_KEYWORD && oldState.keywordList.none { it.id == item.id }) {
+                            oldState.keywordList + item
                         } else {
-                            oldState.blackList
+                            oldState.keywordList
                         }
-                    val newWhiteList =
-                        if (item.category == Block.CATEGORY_WHITE_LIST) {
-                            oldState.whiteList + item
+                    val newUserList =
+                        if (item.type == Block.TYPE_USER && oldState.userList.none { it.id == item.id }) {
+                            oldState.userList + item
                         } else {
-                            oldState.whiteList
+                            oldState.userList
                         }
-                    oldState.copy(blackList = newBlackList, whiteList = newWhiteList)
+                    oldState.copy(keywordList = newKeywordList, userList = newUserList)
                 }
 
                 is Failure -> oldState
@@ -134,9 +154,9 @@ sealed interface BlockListPartialChange : PartialChange<BlockListUiState> {
         override fun reduce(oldState: BlockListUiState): BlockListUiState =
             when (this) {
                 is Success -> {
-                    val newBlackList = oldState.blackList.filterNot { it.id == deletedId }
-                    val newWhiteList = oldState.whiteList.filterNot { it.id == deletedId }
-                    oldState.copy(blackList = newBlackList, whiteList = newWhiteList)
+                    val newKeywordList = oldState.keywordList.filterNot { it.id == deletedId }
+                    val newUserList = oldState.userList.filterNot { it.id == deletedId }
+                    oldState.copy(keywordList = newKeywordList, userList = newUserList)
                 }
 
                 is Failure -> oldState
@@ -150,8 +170,8 @@ sealed interface BlockListPartialChange : PartialChange<BlockListUiState> {
 
 data class BlockListUiState(
     val isLoading: Boolean = true,
-    val blackList: List<Block> = emptyList(),
-    val whiteList: List<Block> = emptyList(),
+    val keywordList: List<Block> = emptyList(),
+    val userList: List<Block> = emptyList(),
 ) : UiState
 
 sealed interface BlockListUiEvent : UiEvent {

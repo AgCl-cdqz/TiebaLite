@@ -1,6 +1,5 @@
 package com.huanchengfly.tieba.post.ui.page.settings.block.blocklist
 
-import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,17 +20,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.Checkbox
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Tab
 import androidx.compose.material.Text
+import androidx.compose.material.TextFieldDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,12 +44,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,9 +59,13 @@ import com.huanchengfly.tieba.post.arch.collectPartialAsState
 import com.huanchengfly.tieba.post.arch.onEvent
 import com.huanchengfly.tieba.post.arch.pageViewModel
 import com.huanchengfly.tieba.post.models.database.Block
+import com.huanchengfly.tieba.post.toastShort
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.page.main.BottomNavigationDivider
 import com.huanchengfly.tieba.post.ui.widgets.compose.BackNavigationIcon
+import com.huanchengfly.tieba.post.ui.widgets.compose.Dialog
+import com.huanchengfly.tieba.post.ui.widgets.compose.DialogNegativeButton
+import com.huanchengfly.tieba.post.ui.widgets.compose.DialogPositiveButton
 import com.huanchengfly.tieba.post.ui.widgets.compose.LocalSnackbarHostState
 import com.huanchengfly.tieba.post.ui.widgets.compose.LongClickMenu
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyLazyColumn
@@ -72,6 +77,7 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.TitleCentredToolbar
 import com.huanchengfly.tieba.post.ui.widgets.compose.rememberDialogState
 import com.huanchengfly.tieba.post.ui.widgets.compose.states.StateScreen
 import com.huanchengfly.tieba.post.utils.GsonUtil
+import com.huanchengfly.tieba.post.utils.TiebaUtil
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
@@ -85,26 +91,26 @@ fun BlockListPage(
     ),
     navigator: DestinationsNavigator,
 ) {
-    var addBlockCategory by remember { mutableStateOf(Block.CATEGORY_BLACK_LIST) }
-    val dialogState = rememberDialogState()
-    var isRegex by remember { mutableStateOf(false) } // 记录是否为正则
+    val context = LocalContext.current
+    val keywordDialogState = rememberDialogState()
+    val userDialogState = rememberDialogState()
+    var isRegex by remember { mutableStateOf(false) }
+
     PromptDialog(
         onConfirm = {
-            viewModel.send(
-                BlockListUiIntent.Add(
-                    category = addBlockCategory,
-                    keywords =  if (isRegex) listOf(it) else it.split(" "), // 避免正则中的空格导致正则失效
-                    isRegex = isRegex // 传递正则状态
+            if (it.isNotBlank()) {
+                viewModel.send(
+                    BlockListUiIntent.AddKeyword(
+                        keywords = if (isRegex) listOf(it) else it.split(" ").filter { kw -> kw.isNotBlank() },
+                        isRegex = isRegex
+                    )
                 )
-            )
-            isRegex = false // 重置
+            }
+            isRegex = false
         },
-        dialogState = dialogState,
+        dialogState = keywordDialogState,
         title = {
-            Text(
-                text = if (addBlockCategory == Block.CATEGORY_WHITE_LIST) stringResource(id = R.string.title_add_white)
-                else stringResource(id = R.string.title_add_black)
-            )
+            Text(text = stringResource(id = R.string.title_add_block_keyword))
         }
     ) {
         Column {
@@ -120,15 +126,86 @@ fun BlockListPage(
         }
     }
 
-    val context = LocalContext.current
+    var inputUid by remember { mutableStateOf("") }
+    var inputUsername by remember { mutableStateOf("") }
+    LaunchedEffect(userDialogState.show) {
+        if (userDialogState.show) {
+            inputUid = ""
+            inputUsername = ""
+        }
+    }
+    Dialog(
+        dialogState = userDialogState,
+        title = {
+            Text(text = stringResource(id = R.string.title_add_block_user))
+        },
+        buttons = {
+            DialogPositiveButton(
+                text = stringResource(id = R.string.button_sure_default),
+                onClick = {
+                    val trimmedUid = inputUid.trim()
+                    if (trimmedUid.isEmpty()) {
+                        context.toastShort(R.string.toast_block_user_uid_empty)
+                    } else {
+                        viewModel.send(
+                            BlockListUiIntent.AddUser(
+                                uid = trimmedUid,
+                                username = inputUsername.trim().ifBlank { null }
+                            )
+                        )
+                    }
+                }
+            )
+            DialogNegativeButton(text = stringResource(id = R.string.button_cancel))
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = stringResource(id = R.string.tip_add_block_user),
+                style = MaterialTheme.typography.body2
+            )
+            OutlinedTextField(
+                value = inputUid,
+                onValueChange = { inputUid = it },
+                label = { Text(text = stringResource(id = R.string.hint_block_user_uid)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
+                colors = TextFieldDefaults.outlinedTextFieldColors(
+                    cursorColor = ExtendedTheme.colors.primary,
+                    focusedBorderColor = ExtendedTheme.colors.primary,
+                    focusedLabelColor = ExtendedTheme.colors.primary
+                )
+            )
+            OutlinedTextField(
+                value = inputUsername,
+                onValueChange = { inputUsername = it },
+                label = { Text(text = stringResource(id = R.string.hint_block_user_name)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth(),
+                colors = TextFieldDefaults.outlinedTextFieldColors(
+                    cursorColor = ExtendedTheme.colors.primary,
+                    focusedBorderColor = ExtendedTheme.colors.primary,
+                    focusedLabelColor = ExtendedTheme.colors.primary
+                )
+            )
+        }
+    }
+
     val pagerState = rememberPagerState { 2 }
     val coroutineScope = rememberCoroutineScope()
-    val blackList by viewModel.uiState.collectPartialAsState(
-        prop1 = BlockListUiState::blackList,
+    val keywordList by viewModel.uiState.collectPartialAsState(
+        prop1 = BlockListUiState::keywordList,
         initial = emptyList()
     )
-    val whiteList by viewModel.uiState.collectPartialAsState(
-        prop1 = BlockListUiState::whiteList,
+    val userList by viewModel.uiState.collectPartialAsState(
+        prop1 = BlockListUiState::userList,
         initial = emptyList()
     )
     val isLoading by viewModel.uiState.collectPartialAsState(
@@ -162,17 +239,17 @@ fun BlockListPage(
                         contentColor = ExtendedTheme.colors.onTopBar,
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
-                            .width(84.dp * 2),
+                            .width(96.dp * 2),
                     ) {
                         Tab(
                             selected = pagerState.currentPage == 0,
                             onClick = { coroutineScope.launch { pagerState.animateScrollToPage(0) } },
-                            text = { Text(text = stringResource(id = R.string.title_black_list)) },
+                            text = { Text(text = stringResource(id = R.string.title_block_keywords)) },
                         )
                         Tab(
                             selected = pagerState.currentPage == 1,
                             onClick = { coroutineScope.launch { pagerState.animateScrollToPage(1) } },
-                            text = { Text(text = stringResource(id = R.string.title_white_list)) },
+                            text = { Text(text = stringResource(id = R.string.title_block_users)) },
                         )
                     }
                 }
@@ -191,8 +268,7 @@ fun BlockListPage(
                         modifier = Modifier
                             .weight(1f)
                             .clickable {
-                                addBlockCategory = Block.CATEGORY_BLACK_LIST
-                                dialogState.show()
+                                keywordDialogState.show()
                             }
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -202,9 +278,9 @@ fun BlockListPage(
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = stringResource(id = R.string.title_add_black),
+                            text = stringResource(id = R.string.title_add_block_keyword),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -214,20 +290,19 @@ fun BlockListPage(
                         modifier = Modifier
                             .weight(1f)
                             .clickable {
-                                addBlockCategory = Block.CATEGORY_WHITE_LIST
-                                dialogState.show()
+                                userDialogState.show()
                             }
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.CheckCircle,
+                            imageVector = Icons.Outlined.AccountCircle,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = stringResource(id = R.string.title_add_white),
+                            text = stringResource(id = R.string.title_add_block_user),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -254,7 +329,7 @@ fun BlockListPage(
         ) { position ->
             val items by remember {
                 derivedStateOf {
-                    if (position == 0) blackList else whiteList
+                    if (position == 0) keywordList else userList
                 }
             }
             StateScreen(
@@ -270,26 +345,26 @@ fun BlockListPage(
                 },
                 modifier = Modifier.fillMaxSize()
             ) {
-                val clipboardManager = LocalClipboardManager.current
-                val context = LocalContext.current
                 MyLazyColumn(Modifier.fillMaxSize()) {
                     items(items, key = { it.id }) { item ->
                         LongClickMenu(menuContent = {
-
-                            // 复制功能
                             DropdownMenuItem(onClick = {
-                                val keywordsList: List<String> = GsonUtil.getGson().fromJson(
-                                    item.keywords ?: "[]",
-                                    object : TypeToken<List<String>>() {}.type
-                                )
-                                val merged = if (item.isRegex) {
-                                    keywordsList.joinToString(separator = "")
+                                val copyContent = if (item.type == Block.TYPE_USER) {
+                                    item.uid?.takeIf { it.isNotBlank() } ?: item.username.orEmpty()
                                 } else {
-                                    keywordsList.joinToString(separator = " ")
+                                    val keywordsList: List<String> = runCatching {
+                                        GsonUtil.getGson().fromJson<List<String>>(
+                                            item.keywords ?: "[]",
+                                            object : TypeToken<List<String>>() {}.type
+                                        )
+                                    }.getOrDefault(emptyList())
+                                    if (item.isRegex) {
+                                        keywordsList.joinToString(separator = "")
+                                    } else {
+                                        keywordsList.joinToString(separator = " ")
+                                    }
                                 }
-
-                                clipboardManager.setText(AnnotatedString(merged))
-                                Toast.makeText(context, R.string.toast_copy_success, Toast.LENGTH_SHORT).show()
+                                TiebaUtil.copyText(context, copyContent)
                             }) {
                                 Text(text = stringResource(id = R.string.title_copy))
                             }
@@ -358,14 +433,25 @@ private fun BlockItem(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (item.type == Block.TYPE_USER) {
-                Text(
-                    text = "${item.username}",
-                    style = MaterialTheme.typography.subtitle1
-                )
-                Text(
-                    text = "UID: ${item.uid}",
-                    style = MaterialTheme.typography.caption
-                )
+                val hasName = !item.username.isNullOrBlank()
+                val hasUid = !item.uid.isNullOrBlank()
+                if (hasName) {
+                    Text(
+                        text = item.username!!,
+                        style = MaterialTheme.typography.subtitle1
+                    )
+                    if (hasUid) {
+                        Text(
+                            text = "UID: ${item.uid}",
+                            style = MaterialTheme.typography.caption
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "UID: ${item.uid.orEmpty()}",
+                        style = MaterialTheme.typography.subtitle1
+                    )
+                }
             } else {
                 val keywordsList: List<String> = runCatching {
                     GsonUtil.getGson()
@@ -386,7 +472,7 @@ private fun BlockItem(
                             MaterialTheme.colors.secondary
                         else
                             MaterialTheme.colors.onSurface,
-                        maxLines = Int.MAX_VALUE, // 支持多行
+                        maxLines = Int.MAX_VALUE,
                         overflow = TextOverflow.Visible
                     )
                     if (item.isRegex) {

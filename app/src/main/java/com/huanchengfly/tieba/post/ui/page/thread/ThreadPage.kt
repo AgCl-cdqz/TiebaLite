@@ -72,12 +72,14 @@ import androidx.compose.material.rememberModalBottomSheetState
 import androidx.compose.material.rememberScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,6 +120,7 @@ import com.huanchengfly.tieba.post.arch.onGlobalEvent
 import com.huanchengfly.tieba.post.arch.pageViewModel
 import com.huanchengfly.tieba.post.arch.wrapImmutable
 import com.huanchengfly.tieba.post.models.ThreadHistoryInfoBean
+import com.huanchengfly.tieba.post.models.database.Block
 import com.huanchengfly.tieba.post.models.database.History
 import com.huanchengfly.tieba.post.toJson
 import com.huanchengfly.tieba.post.toastShort
@@ -172,6 +175,8 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.rememberDialogState
 import com.huanchengfly.tieba.post.ui.widgets.compose.rememberMenuState
 import com.huanchengfly.tieba.post.ui.widgets.compose.states.StateScreen
 import com.huanchengfly.tieba.post.utils.AccountUtil.LocalAccount
+import com.huanchengfly.tieba.post.utils.BlockManager
+import com.huanchengfly.tieba.post.utils.BlockManager.shouldBlock
 import com.huanchengfly.tieba.post.utils.DateTimeUtils.getRelativeTimeString
 import com.huanchengfly.tieba.post.utils.HistoryUtil
 import com.huanchengfly.tieba.post.utils.StringUtil
@@ -785,6 +790,58 @@ fun ThreadPage(
         } else {
             navigator.navigateUp()
         }
+    }
+
+    val blockedAuthorDialogState = rememberDialogState()
+    var checkedBlockedAuthor by rememberSaveable { mutableStateOf(false) }
+    var allowVisitBlockedThread by rememberSaveable { mutableStateOf(false) }
+    var blockedAuthorHandled by remember { mutableStateOf(false) }
+    var blockedAuthorName by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(author) {
+        val currentAuthor = author?.get() ?: return@LaunchedEffect
+        if (!checkedBlockedAuthor) {
+            checkedBlockedAuthor = true
+            if (BlockManager.isUserBlocked(currentAuthor)) {
+                blockedAuthorName = currentAuthor.nameShow.ifBlank {
+                    currentAuthor.name.ifBlank { currentAuthor.id.toString() }
+                }
+                blockedAuthorHandled = false
+                blockedAuthorDialogState.show()
+            } else {
+                allowVisitBlockedThread = true
+            }
+        }
+    }
+
+    ConfirmDialog(
+        dialogState = blockedAuthorDialogState,
+        confirmText = stringResource(id = R.string.button_back),
+        cancelText = stringResource(id = R.string.button_continue_visit),
+        title = {
+            Text(text = stringResource(id = R.string.title_blocked_thread_warning))
+        },
+        onConfirm = {
+            blockedAuthorHandled = true
+            navigator.navigateUp()
+        },
+        onCancel = {
+            blockedAuthorHandled = true
+            allowVisitBlockedThread = true
+        },
+        onDismiss = {
+            if (!blockedAuthorHandled) {
+                blockedAuthorHandled = true
+                navigator.navigateUp()
+            }
+        }
+    ) {
+        Text(
+            text = stringResource(
+                id = R.string.message_blocked_thread_warning,
+                blockedAuthorName
+            )
+        )
     }
 
     val confirmDeleteDialogState = rememberDialogState()
@@ -1488,6 +1545,9 @@ fun ThreadPage(
                         modifier = Modifier
                             .pullRefresh(state = pullRefreshState, enabled = enablePullRefresh)
                     ) {
+                        if (checkedBlockedAuthor && !allowVisitBlockedThread) {
+                            Box(modifier = Modifier.fillMaxSize())
+                        } else {
                         LoadMoreLayout(
                             isLoading = isLoadingMore,
                             onLoadMore = {
@@ -1540,6 +1600,7 @@ fun ThreadPage(
                                                 PostCard(
                                                     postHolder = firstPost!!,
                                                     contentRenders = firstPostContentRenders,
+                                                    respectBlock = false,
                                                     canDelete = { it.author_id == user.get { id } },
                                                     immersiveMode = isImmersiveMode,
                                                     isCollected = {
@@ -1856,6 +1917,7 @@ fun ThreadPage(
                                 }
                             }
                         }
+                        }
 
                         PullRefreshIndicator(
                             refreshing = isRefreshing,
@@ -2013,6 +2075,7 @@ fun PostCard(
     subPosts: ImmutableList<SubPostItemData> = persistentListOf(),
     threadAuthorId: Long = 0L,
     blocked: Boolean = false,
+    respectBlock: Boolean = true,
     canDelete: (Post) -> Boolean = { false },
     immersiveMode: Boolean = false,
     isCollected: (Post) -> Boolean = { false },
@@ -2031,11 +2094,45 @@ fun PostCard(
     val account = LocalAccount.current
     val coroutineScope = rememberCoroutineScope()
     val post = remember(postHolder) { postHolder.get() }
+    val blockListVersion by BlockManager.blockListVersion.collectAsState()
+    val isBlocked = remember(post, blocked, respectBlock, blockListVersion) {
+        respectBlock && post.shouldBlock()
+    }
     val hasPadding = remember(key1 = postHolder, key2 = immersiveMode) {
         postHolder.get { floor > 1 } && !immersiveMode
     }
     val paddingModifier = Modifier.padding(start = if (hasPadding) Sizes.Small + 8.dp else 0.dp)
     val author = postHolder.get { author!! }
+    val authorDisplayName = remember(author) {
+        author.nameShow.ifBlank { author.name.ifBlank { author.id.toString() } }
+    }
+    val canLocalBlock = remember(author, account) {
+        author.id > 0L && author.id != account?.uid?.toLongOrNull()
+    }
+    val localBlockConfirmDialogState = rememberDialogState()
+    ConfirmDialog(
+        dialogState = localBlockConfirmDialogState,
+        title = { Text(text = stringResource(id = R.string.title_local_block_confirm)) },
+        onConfirm = {
+            BlockManager.addBlockAsync(
+                Block(
+                    category = Block.CATEGORY_BLACK_LIST,
+                    type = Block.TYPE_USER,
+                    username = author.nameShow.ifBlank { author.name },
+                    uid = author.id.toString()
+                )
+            ) {
+                if (it) context.toastShort(R.string.toast_local_block_success)
+            }
+        }
+    ) {
+        Text(
+            text = stringResource(
+                id = R.string.message_local_block_confirm,
+                authorDisplayName
+            )
+        )
+    }
     val showTitle = remember(postHolder) {
         post.title.isNotBlank() && post.floor <= 1 && post.is_ntitle != 1
     }
@@ -2047,7 +2144,7 @@ fun PostCard(
     }
     val menuState = rememberMenuState()
     BlockableContent(
-        blocked = blocked,
+        blocked = isBlocked,
         blockedTip = {
             BlockTip {
                 Text(
@@ -2100,6 +2197,18 @@ fun PostCard(
                     ) {
                         Text(text = stringResource(id = R.string.title_report))
                     }
+                }
+                if (canLocalBlock) {
+                    DropdownMenuItem(
+                        onClick = {
+                            menuState.expanded = false
+                            localBlockConfirmDialogState.show()
+                        }
+                    ) {
+                        Text(text = stringResource(id = R.string.menu_local_block))
+                    }
+                }
+                if (account != null) {
                     if (onMenuFavoriteClick != null) {
                         DropdownMenuItem(
                             onClick = {
@@ -2227,8 +2336,11 @@ fun PostCard(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             subPosts.fastForEach { item ->
+                                val isSubPostBlocked = remember(item, blockListVersion) {
+                                    item.subPost.get { shouldBlock() }
+                                }
                                 BlockableContent(
-                                    blocked = item.blocked,
+                                    blocked = isSubPostBlocked,
                                     blockedTip = {
                                         Text(
                                             text = stringResource(id = R.string.tip_blocked_sub_post),

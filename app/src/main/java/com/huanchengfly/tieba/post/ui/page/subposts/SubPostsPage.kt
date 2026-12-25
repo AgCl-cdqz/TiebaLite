@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,8 @@ import com.huanchengfly.tieba.post.arch.collectPartialAsState
 import com.huanchengfly.tieba.post.arch.onEvent
 import com.huanchengfly.tieba.post.arch.pageViewModel
 import com.huanchengfly.tieba.post.arch.wrapImmutable
+import com.huanchengfly.tieba.post.models.database.Block
+import com.huanchengfly.tieba.post.toastShort
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.theme.compose.threadBottomBar
 import com.huanchengfly.tieba.post.ui.page.LocalNavigator
@@ -82,6 +85,8 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.rememberDialogState
 import com.huanchengfly.tieba.post.ui.widgets.compose.rememberMenuState
 import com.huanchengfly.tieba.post.ui.widgets.compose.states.StateScreen
 import com.huanchengfly.tieba.post.utils.AccountUtil.LocalAccount
+import com.huanchengfly.tieba.post.utils.BlockManager
+import com.huanchengfly.tieba.post.utils.BlockManager.shouldBlock
 import com.huanchengfly.tieba.post.utils.DateTimeUtils
 import com.huanchengfly.tieba.post.utils.StringUtil
 import com.huanchengfly.tieba.post.utils.TiebaUtil
@@ -587,7 +592,45 @@ private fun SubPostItem(
     val navigator = LocalNavigator.current
     val account = LocalAccount.current
     val coroutineScope = rememberCoroutineScope()
+    val blockListVersion by BlockManager.blockListVersion.collectAsState()
+    val isBlocked = remember(subPost, blocked, blockListVersion) {
+        subPost.get { shouldBlock() }
+    }
     val author = remember(subPost) { subPost.get { author }?.wrapImmutable() }
+    val authorId = remember(subPost, author) {
+        subPost.get { author_id }.takeIf { it > 0L } ?: (author?.get { id } ?: 0L)
+    }
+    val authorDisplayName = remember(author, authorId) {
+        author?.get { nameShow }?.ifBlank { author.get { name } }?.ifBlank { authorId.toString() }
+            ?: authorId.toString()
+    }
+    val canLocalBlock = remember(authorId, account) {
+        authorId > 0L && authorId != account?.uid?.toLongOrNull()
+    }
+    val localBlockConfirmDialogState = rememberDialogState()
+    ConfirmDialog(
+        dialogState = localBlockConfirmDialogState,
+        title = { Text(text = stringResource(id = R.string.title_local_block_confirm)) },
+        onConfirm = {
+            BlockManager.addBlockAsync(
+                Block(
+                    category = Block.CATEGORY_BLACK_LIST,
+                    type = Block.TYPE_USER,
+                    username = author?.get { nameShow }?.ifBlank { author.get { name } },
+                    uid = authorId.toString()
+                )
+            ) {
+                if (it) context.toastShort(R.string.toast_local_block_success)
+            }
+        }
+    ) {
+        Text(
+            text = stringResource(
+                id = R.string.message_local_block_confirm,
+                authorDisplayName
+            )
+        )
+    }
     val hasAgreed = remember(subPost) {
         subPost.get { agree?.hasAgree == 1 }
     }
@@ -596,7 +639,7 @@ private fun SubPostItem(
     }
     val menuState = rememberMenuState()
     BlockableContent(
-        blocked = blocked,
+        blocked = isBlocked,
         blockedTip = { BlockTip(text = { Text(text = stringResource(id = R.string.tip_blocked_sub_post)) }) },
         modifier = Modifier
             .fillMaxWidth()
@@ -640,6 +683,16 @@ private fun SubPostItem(
                         }
                     ) {
                         Text(text = stringResource(id = R.string.title_report))
+                    }
+                }
+                if (canLocalBlock) {
+                    DropdownMenuItem(
+                        onClick = {
+                            menuState.expanded = false
+                            localBlockConfirmDialogState.show()
+                        }
+                    ) {
+                        Text(text = stringResource(id = R.string.menu_local_block))
                     }
                 }
                 if (canDelete(subPost.get()) && onMenuDeleteClick != null) {
