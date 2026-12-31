@@ -23,6 +23,7 @@ object EmoticonUtil {
 
     @RegExp
     private val REGEX = "#\\((([一-龥\\w~])+)\\)"
+    private val REMOVE_EMOTICON_REGEX = Regex("#\\([^()\\r\\n]*\\)")
     private val EMPTY_MAP: Map<String, Int> = emptyMap()
     private val EMOTICON_ALL_WEB_MAP: MutableMap<String, Int> = mutableMapOf()
     private val EMOTICON_CLASSIC_WEB_MAP: MutableMap<String, Int> = mutableMapOf()
@@ -114,6 +115,11 @@ object EmoticonUtil {
             EMOTICON_EMOJI_WEB_TYPE -> EMOTICON_EMOJI_WEB_MAP
             else -> EMPTY_MAP
         }
+    }
+
+    @JvmStatic
+    fun removeEmoticons(text: String): String {
+        return REMOVE_EMOTICON_REGEX.replace(text, "").trim()
     }
 
     @OptIn(ExperimentalTextApi::class)

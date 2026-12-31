@@ -19,6 +19,7 @@ import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +31,7 @@ import com.huanchengfly.tieba.post.R
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.widgets.compose.Button
 import com.huanchengfly.tieba.post.ui.widgets.compose.TitleCentredToolbar
+import com.huanchengfly.tieba.post.utils.EmoticonUtil
 import com.huanchengfly.tieba.post.utils.TiebaUtil
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -52,6 +54,9 @@ fun CopyTextDialogPage(
     navigator: DestinationsNavigator,
 ) {
     val context = LocalContext.current
+    val filteredText = remember(text) {
+        EmoticonUtil.removeEmoticons(text)
+    }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -60,7 +65,7 @@ fun CopyTextDialogPage(
             .background(color = ExtendedTheme.colors.windowBackground)
     ) {
         CopyTextPageContent(
-            text = text,
+            text = filteredText,
             onCopy = {
                 TiebaUtil.copyText(context, it)
             },
